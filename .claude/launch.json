@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "market-intel-app",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": ["-c", "cd backend && python3 main.py"],
+      "port": 8420
+    }
+  ]
+}

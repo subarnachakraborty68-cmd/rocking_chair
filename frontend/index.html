@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Market Opportunity Intelligence</title>
+<link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <header>
+    <h1>Market Opportunity Intelligence</h1>
+    <p class="subtitle">Website in. Evidence-backed strategic decision out.</p>
+  </header>
+
+  <main>
+    <section id="input-panel" class="card">
+      <h2>01 &middot; Business &amp; Research Inputs</h2>
+      <form id="research-form">
+        <label>Website <span class="req">*</span>
+          <input id="website" type="text" placeholder="https://example.com" required />
+        </label>
+        <label>Business context <span class="opt">(optional &mdash; inferred if blank)</span>
+          <textarea id="business_context" rows="2" placeholder="What does the business do, what stage is it at?"></textarea>
+        </label>
+        <label>Objectives <span class="opt">(optional)</span>
+          <textarea id="objectives" rows="2" placeholder="What strategic question should this research answer?"></textarea>
+        </label>
+        <label>Geography <span class="opt">(optional)</span>
+          <input id="geography" type="text" placeholder="e.g. US, EU, Southeast Asia" />
+        </label>
+        <button type="submit" id="submit-btn">Run Research</button>
+      </form>
+    </section>
+
+    <section id="progress-panel" class="card hidden">
+      <h2>Pipeline Progress</h2>
+      <ol id="progress-list"></ol>
+    </section>
+
+    <section id="report-panel" class="hidden"></section>
+
+    <section id="review-panel" class="card hidden">
+      <h2>06 &middot; Human Review &amp; Validation</h2>
+      <p>Challenge a finding, correct evidence, or question a hypothesis. We'll reconcile it and rerun the affected modules (07 &middot; Continuous Improvement Loop).</p>
+      <textarea id="feedback" rows="3" placeholder="e.g. 'The competition section missed Acme Corp, a direct competitor with 30% market share in this segment.'"></textarea>
+      <button id="submit-review-btn">Submit Feedback &amp; Rerun</button>
+      <div id="review-history"></div>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
