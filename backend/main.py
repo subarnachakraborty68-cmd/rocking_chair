@@ -12,6 +12,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 import pipeline
+from claude_client import ClaudeCLIError, check_cli_available
 
 app = FastAPI(title="Market Opportunity Intelligence")
 
@@ -36,10 +37,23 @@ class ReviewRequest(BaseModel):
     feedback: str
 
 
+@app.get("/api/cli-status")
+def cli_status():
+    try:
+        check_cli_available()
+        return {"available": True}
+    except ClaudeCLIError as exc:
+        return {"available": False, "detail": str(exc)}
+
+
 @app.post("/api/research")
 def start_research(req: ResearchRequest):
     if not req.website.strip():
         raise HTTPException(400, "website is required")
+    try:
+        check_cli_available()
+    except ClaudeCLIError as exc:
+        raise HTTPException(503, str(exc))
     job_id = pipeline.start_pipeline(req.website, req.business_context, req.objectives, req.geography)
     return {"job_id": job_id}
 

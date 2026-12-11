@@ -8,6 +8,7 @@ import uuid
 from pathlib import Path
 
 import prompts
+import schemas
 from claude_client import run_json_stage
 
 REPORTS_DIR = Path(__file__).parent.parent / "reports"
@@ -72,23 +73,38 @@ def _run_pipeline(job_id: str, business_context: str, objectives: str, geography
         job = get_job(job_id)
         website = job["website"]
 
-        s1 = run_json_stage(prompts.stage1_business_inputs(website, business_context, objectives, geography))
+        s1 = run_json_stage(
+            prompts.stage1_business_inputs(website, business_context, objectives, geography),
+            schemas.STAGE1_SCHEMA,
+        )
         _set_stage(job_id, "business_inputs", s1)
         _save_snapshot(job_id)
 
-        s2 = run_json_stage(prompts.stage2_research(json.dumps(s1)), max_search_uses=15, max_tokens=8000)
+        s2 = run_json_stage(prompts.stage2_research(json.dumps(s1)), schemas.STAGE2_SCHEMA, max_turns=30)
         _set_stage(job_id, "research", s2)
         _save_snapshot(job_id)
 
-        s3 = run_json_stage(prompts.stage3_opportunity_synthesis(json.dumps(s1), json.dumps(s2)), use_web_search=False)
+        s3 = run_json_stage(
+            prompts.stage3_opportunity_synthesis(json.dumps(s1), json.dumps(s2)),
+            schemas.STAGE3_SCHEMA,
+            use_web_search=False,
+        )
         _set_stage(job_id, "opportunity_synthesis", s3)
         _save_snapshot(job_id)
 
-        s4 = run_json_stage(prompts.stage4_decision_gates(json.dumps(s1), json.dumps(s2), json.dumps(s3)), use_web_search=False)
+        s4 = run_json_stage(
+            prompts.stage4_decision_gates(json.dumps(s1), json.dumps(s2), json.dumps(s3)),
+            schemas.STAGE4_SCHEMA,
+            use_web_search=False,
+        )
         _set_stage(job_id, "decision_gates", s4)
         _save_snapshot(job_id)
 
-        s5 = run_json_stage(prompts.stage5_strategic_decision(json.dumps(s1), json.dumps(s3), json.dumps(s4)), use_web_search=False)
+        s5 = run_json_stage(
+            prompts.stage5_strategic_decision(json.dumps(s1), json.dumps(s3), json.dumps(s4)),
+            schemas.STAGE5_SCHEMA,
+            use_web_search=False,
+        )
         _set_stage(job_id, "strategic_decision", s5)
         _save_snapshot(job_id)
 
@@ -117,16 +133,16 @@ def _rerun_stage(job_id: str, stage: str, feedback_note: str):
 
     if stage == "research":
         prompt = prompts.stage2_research(json.dumps(s1)) + note
-        result = run_json_stage(prompt, max_search_uses=15)
+        result = run_json_stage(prompt, schemas.STAGE2_SCHEMA, max_turns=30)
     elif stage == "opportunity_synthesis":
         prompt = prompts.stage3_opportunity_synthesis(json.dumps(s1), json.dumps(s2)) + note
-        result = run_json_stage(prompt, use_web_search=False)
+        result = run_json_stage(prompt, schemas.STAGE3_SCHEMA, use_web_search=False)
     elif stage == "decision_gates":
         prompt = prompts.stage4_decision_gates(json.dumps(s1), json.dumps(s2), json.dumps(s3)) + note
-        result = run_json_stage(prompt, use_web_search=False)
+        result = run_json_stage(prompt, schemas.STAGE4_SCHEMA, use_web_search=False)
     elif stage == "strategic_decision":
         prompt = prompts.stage5_strategic_decision(json.dumps(s1), json.dumps(s3), json.dumps(s4)) + note
-        result = run_json_stage(prompt, use_web_search=False)
+        result = run_json_stage(prompt, schemas.STAGE5_SCHEMA, use_web_search=False)
     else:
         return
     _set_stage(job_id, stage, result)
@@ -142,6 +158,7 @@ def submit_review(job_id: str, feedback: str) -> dict:
     full_report = {k: job["stages"].get(k) for k in STAGE_NAMES}
     reconciliation = run_json_stage(
         prompts.stage6_human_review_reconciliation(json.dumps(full_report), feedback),
+        schemas.STAGE6_SCHEMA,
         use_web_search=False,
     )
 

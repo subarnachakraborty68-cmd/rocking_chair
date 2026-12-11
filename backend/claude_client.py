@@ -1,65 +1,78 @@
-"""Thin wrapper around the Anthropic API for this app's needs:
-one call type that optionally uses web search and always returns parsed JSON.
+"""Runs each pipeline stage through the local `claude` CLI (Claude Code),
+authenticated against the user's own Claude subscription (claude.ai login),
+instead of a separate pay-per-token Anthropic API key.
+
+Requires the native Claude Code CLI to be installed and logged in:
+  curl -fsSL https://claude.ai/install.sh | bash
+  claude          # run once interactively to complete login, then exit
 """
 from __future__ import annotations
 
 import json
 import os
-import re
+import shutil
+import subprocess
 
-from anthropic import Anthropic
-
-MODEL = os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-5-5")
-
-_client: Anthropic | None = None
-
-
-def get_client() -> Anthropic:
-    global _client
-    if _client is None:
-        api_key = os.environ.get("ANTHROPIC_API_KEY")
-        if not api_key:
-            raise RuntimeError(
-                "ANTHROPIC_API_KEY is not set. Copy .env.example to .env and add your key."
-            )
-        _client = Anthropic(api_key=api_key)
-    return _client
+CLAUDE_BIN = os.environ.get("CLAUDE_BIN", "claude")
+MODEL = os.environ.get("CLAUDE_MODEL", "sonnet")
+TIMEOUT_SECONDS = int(os.environ.get("CLAUDE_STAGE_TIMEOUT", "300"))
 
 
-def _extract_json(text: str) -> dict:
-    text = text.strip()
-    try:
-        return json.loads(text)
-    except json.JSONDecodeError:
-        pass
-    # fall back: grab the largest {...} block, in case the model added stray text
-    match = re.search(r"\{.*\}", text, re.DOTALL)
-    if match:
-        return json.loads(match.group(0))
-    raise ValueError(f"Model response was not valid JSON: {text[:500]}")
+class ClaudeCLIError(RuntimeError):
+    pass
 
 
-def run_json_stage(prompt: str, use_web_search: bool = True, max_search_uses: int = 8, max_tokens: int = 8000) -> dict:
-    """Send one prompt to Claude, optionally with web search enabled, and
-    return the parsed JSON object from the final text content."""
-    client = get_client()
-    tools = []
+def check_cli_available() -> None:
+    if shutil.which(CLAUDE_BIN) is None:
+        raise ClaudeCLIError(
+            f"'{CLAUDE_BIN}' was not found on PATH. Install the Claude Code CLI "
+            "(curl -fsSL https://claude.ai/install.sh | bash), run `claude` once "
+            "to log in with your Claude subscription, then restart this app."
+        )
+
+
+def run_json_stage(prompt: str, schema: dict, use_web_search: bool = True, max_turns: int = 20) -> dict:
+    """Run one prompt through the claude CLI, non-interactively, constrained
+    to a JSON Schema for the output, with WebSearch as the only tool allowed
+    (and only if use_web_search is True). Returns the parsed structured_output."""
+    check_cli_available()
+
+    cmd = [
+        CLAUDE_BIN,
+        "-p", prompt,
+        "--output-format", "json",
+        "--json-schema", json.dumps(schema),
+        "--permission-mode", "dontAsk",
+        "--model", MODEL,
+        "--max-turns", str(max_turns),
+    ]
     if use_web_search:
-        tools.append({"type": "web_search_20250305", "name": "web_search", "max_uses": max_search_uses})
+        cmd += ["--allowedTools", "WebSearch"]
 
-    messages = [{"role": "user", "content": prompt}]
+    try:
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=TIMEOUT_SECONDS,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise ClaudeCLIError(f"claude CLI timed out after {TIMEOUT_SECONDS}s") from exc
 
-    # Loop to let the model make tool calls (web_search is a server-side tool,
-    # so the API executes it and returns results in the same turn automatically;
-    # we just need to keep calling until we get a final stop, which the SDK does
-    # within a single `messages.create` call for server tools).
-    response = client.messages.create(
-        model=MODEL,
-        max_tokens=max_tokens,
-        tools=tools,
-        messages=messages,
-    )
+    if proc.returncode != 0:
+        raise ClaudeCLIError(f"claude CLI exited {proc.returncode}: {proc.stderr.strip() or proc.stdout.strip()}")
 
-    text_parts = [block.text for block in response.content if block.type == "text"]
-    full_text = "\n".join(text_parts)
-    return _extract_json(full_text)
+    try:
+        envelope = json.loads(proc.stdout)
+    except json.JSONDecodeError as exc:
+        raise ClaudeCLIError(f"claude CLI did not return valid JSON: {proc.stdout[:800]}") from exc
+
+    if envelope.get("is_error"):
+        raise ClaudeCLIError(f"claude CLI reported an error: {envelope.get('result', envelope)}")
+
+    structured = envelope.get("structured_output")
+    if structured is None:
+        raise ClaudeCLIError(
+            f"claude CLI returned no structured_output (schema not satisfied?). Raw result: {envelope.get('result', '')[:800]}"
+        )
+    return structured
