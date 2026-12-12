@@ -104,6 +104,7 @@ function showReport(job) {
   reportView.classList.remove("hidden");
   renderReport(job);
   setupNavScroll();
+  if (currentJobId) history.replaceState(null, "", `#job=${currentJobId}`);
 }
 
 document.getElementById("new-research-btn").addEventListener("click", () => {
@@ -113,7 +114,27 @@ document.getElementById("new-research-btn").addEventListener("click", () => {
   intakeError.classList.add("hidden");
   form.reset();
   currentJobId = null;
+  history.replaceState(null, "", window.location.pathname);
 });
+
+async function loadJobFromHash() {
+  const match = window.location.hash.match(/job=([a-f0-9]+)/i);
+  if (!match) return;
+  const jobId = match[1];
+  const res = await fetch(`/api/research/${jobId}`);
+  if (!res.ok) return;
+  const job = await res.json();
+  currentJobId = jobId;
+  if (job.status === "awaiting_review" || job.status === "complete") {
+    showReport(job);
+  } else if (job.status === "running") {
+    progressPanel.classList.remove("hidden");
+    renderProgress(job);
+    startPolling();
+  }
+}
+
+loadJobFromHash();
 
 function renderReport(job) {
   const s = job.stages;

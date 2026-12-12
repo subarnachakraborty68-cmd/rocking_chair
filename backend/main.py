@@ -99,13 +99,20 @@ def review_research(job_id: str, req: ReviewRequest):
         raise HTTPException(500, str(exc))
 
 
-# serve the static frontend
-app.mount("/static", StaticFiles(directory=FRONTEND_DIR), name="static")
+class NoCacheStaticFiles(StaticFiles):
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
+# serve the static frontend (no-cache so edits always show up without a hard refresh)
+app.mount("/static", NoCacheStaticFiles(directory=FRONTEND_DIR), name="static")
 
 
 @app.get("/")
 def index():
-    return FileResponse(FRONTEND_DIR / "index.html")
+    return FileResponse(FRONTEND_DIR / "index.html", headers={"Cache-Control": "no-cache"})
 
 
 if __name__ == "__main__":
