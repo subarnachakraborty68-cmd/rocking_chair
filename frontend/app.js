@@ -10,6 +10,7 @@ const RESEARCH_AREAS = ["industry", "market_sizing", "demand", "customer", "comp
 
 let currentJobId = null;
 let pollTimer = null;
+let sessionRefreshTimer = null;
 
 const intakeView = document.getElementById("intake-view");
 const reportView = document.getElementById("report-view");
@@ -18,6 +19,9 @@ const submitBtn = document.getElementById("submit-btn");
 const progressPanel = document.getElementById("progress-panel");
 const progressList = document.getElementById("progress-list");
 const intakeError = document.getElementById("intake-error");
+const sessionListEl = document.getElementById("session-list");
+
+// ---------- New assessment ----------
 
 form.addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -41,15 +45,29 @@ form.addEventListener("submit", async (e) => {
     if (!res.ok) throw new Error((await res.json()).detail || "Request failed");
     const data = await res.json();
     currentJobId = data.job_id;
+    history.replaceState(null, "", `#job=${currentJobId}`);
     progressPanel.classList.remove("hidden");
     renderProgress({ status: "running", stages: {} });
     startPolling();
+    refreshSessionList();
   } catch (err) {
     intakeError.classList.remove("hidden");
     intakeError.innerHTML = `<div class="error-box">Failed to start research: ${escapeHtml(err.message)}</div>`;
     submitBtn.disabled = false;
     submitBtn.textContent = "Run Research";
   }
+});
+
+document.getElementById("new-session-btn").addEventListener("click", () => {
+  reportView.classList.add("hidden");
+  intakeView.classList.remove("hidden");
+  progressPanel.classList.add("hidden");
+  intakeError.classList.add("hidden");
+  form.reset();
+  currentJobId = null;
+  if (pollTimer) clearInterval(pollTimer);
+  history.replaceState(null, "", window.location.pathname);
+  highlightActiveSession();
 });
 
 function startPolling() {
@@ -70,12 +88,14 @@ async function pollJob() {
     submitBtn.disabled = false;
     submitBtn.textContent = "Run Research";
     showReport(job);
+    refreshSessionList();
   } else if (job.status === "error") {
     clearInterval(pollTimer);
     submitBtn.disabled = false;
     submitBtn.textContent = "Run Research";
     intakeError.classList.remove("hidden");
     intakeError.innerHTML = `<div class="error-box"><b>Something went wrong:</b> ${escapeHtml(job.error || "unknown error")}</div>`;
+    refreshSessionList();
   }
 }
 
@@ -97,6 +117,88 @@ function renderProgress(job) {
   });
 }
 
+// ---------- Session history sidebar ----------
+
+async function refreshSessionList() {
+  try {
+    const res = await fetch("/api/research");
+    if (!res.ok) return;
+    const jobs = await res.json();
+    renderSessionList(jobs);
+  } catch (_) { /* best-effort */ }
+}
+
+function renderSessionList(jobs) {
+  if (!jobs || jobs.length === 0) {
+    sessionListEl.innerHTML = `<p class="session-empty">No sessions yet.</p>`;
+    return;
+  }
+  sessionListEl.innerHTML = jobs.map((j) => {
+    const name = j.company_name || j.website || "Untitled";
+    const date = j.created_at ? new Date(j.created_at * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "";
+    let dotClass = "hold";
+    if (j.status === "running") dotClass = "running";
+    else if (j.status === "error") dotClass = "error";
+    else if (j.top_decision) dotClass = j.top_decision.replace("-", "");
+    return `
+      <div class="session-item ${j.job_id === currentJobId ? "active" : ""}" data-job-id="${escapeHtml(j.job_id)}">
+        <span class="session-item-name">${escapeHtml(name)}</span>
+        <div class="session-item-meta">
+          <span class="session-dot ${dotClass}"></span>
+          <span class="session-item-date">${date}${j.status === "running" ? " · running" : ""}</span>
+        </div>
+      </div>
+    `;
+  }).join("");
+
+  sessionListEl.querySelectorAll(".session-item").forEach((el) => {
+    el.addEventListener("click", () => openJob(el.dataset.jobId));
+  });
+}
+
+function highlightActiveSession() {
+  sessionListEl.querySelectorAll(".session-item").forEach((el) => {
+    el.classList.toggle("active", el.dataset.jobId === currentJobId);
+  });
+}
+
+async function openJob(jobId) {
+  if (!jobId) return;
+  const res = await fetch(`/api/research/${jobId}`);
+  if (!res.ok) return;
+  const job = await res.json();
+  currentJobId = jobId;
+
+  if (job.status === "awaiting_review" || job.status === "complete") {
+    if (pollTimer) clearInterval(pollTimer);
+    showReport(job);
+  } else if (job.status === "running") {
+    reportView.classList.add("hidden");
+    intakeView.classList.remove("hidden");
+    progressPanel.classList.remove("hidden");
+    renderProgress(job);
+    history.replaceState(null, "", `#job=${jobId}`);
+    startPolling();
+  } else if (job.status === "error") {
+    reportView.classList.add("hidden");
+    intakeView.classList.remove("hidden");
+    intakeError.classList.remove("hidden");
+    intakeError.innerHTML = `<div class="error-box"><b>This run failed:</b> ${escapeHtml(job.error || "unknown error")}</div>`;
+    history.replaceState(null, "", `#job=${jobId}`);
+  }
+  highlightActiveSession();
+}
+
+async function loadJobFromHash() {
+  const match = window.location.hash.match(/job=([a-f0-9]+)/i);
+  if (!match) return;
+  await openJob(match[1]);
+}
+
+refreshSessionList();
+loadJobFromHash();
+sessionRefreshTimer = setInterval(refreshSessionList, 15000);
+
 // ---------- Report view ----------
 
 function showReport(job) {
@@ -107,38 +209,18 @@ function showReport(job) {
   if (currentJobId) history.replaceState(null, "", `#job=${currentJobId}`);
 }
 
-document.getElementById("new-research-btn").addEventListener("click", () => {
-  reportView.classList.add("hidden");
-  intakeView.classList.remove("hidden");
-  progressPanel.classList.add("hidden");
-  intakeError.classList.add("hidden");
-  form.reset();
-  currentJobId = null;
-  history.replaceState(null, "", window.location.pathname);
-});
-
-async function loadJobFromHash() {
-  const match = window.location.hash.match(/job=([a-f0-9]+)/i);
-  if (!match) return;
-  const jobId = match[1];
-  const res = await fetch(`/api/research/${jobId}`);
-  if (!res.ok) return;
-  const job = await res.json();
-  currentJobId = jobId;
-  if (job.status === "awaiting_review" || job.status === "complete") {
-    showReport(job);
-  } else if (job.status === "running") {
-    progressPanel.classList.remove("hidden");
-    renderProgress(job);
-    startPolling();
-  }
-}
-
-loadJobFromHash();
-
 function renderReport(job) {
   const s = job.stages;
   document.getElementById("nav-company").textContent = (s.business_inputs && s.business_inputs.company_name) || job.website;
+
+  const pillEl = document.getElementById("nav-decision-pill");
+  const decisions = (s.strategic_decision && s.strategic_decision.decisions) || [];
+  if (decisions.length) {
+    const top = decisions[0].decision || "";
+    pillEl.innerHTML = `<span class="decision-pill ${top.replace("-", "")}">${escapeHtml(top)}</span>`;
+  } else {
+    pillEl.innerHTML = "";
+  }
 
   renderDecisionSection(s);
   renderContextSection(s.business_inputs);
@@ -289,6 +371,7 @@ document.getElementById("submit-review-btn").addEventListener("click", async () 
     const job = await res.json();
     document.getElementById("feedback").value = "";
     renderReport(job);
+    refreshSessionList();
   } catch (err) {
     alert("Review failed: " + err.message);
   } finally {
@@ -302,27 +385,29 @@ document.getElementById("export-docx-btn").addEventListener("click", () => {
   window.location.href = `/api/research/${currentJobId}/export.docx`;
 });
 
-// ---------- Sidebar scroll-spy ----------
+// ---------- Section tabs scroll-spy ----------
 
 function setupNavScroll() {
   const links = document.querySelectorAll(".nav-link");
   links.forEach((link) => {
     link.addEventListener("click", (e) => {
       e.preventDefault();
-      document.getElementById(link.dataset.target).scrollIntoView({ behavior: "smooth" });
+      const topbar = document.getElementById("report-topbar");
+      const target = document.getElementById(link.dataset.target);
+      const y = target.getBoundingClientRect().top + window.scrollY - topbar.offsetHeight - 16;
+      window.scrollTo({ top: y, behavior: "smooth" });
     });
   });
 
-  const main = document.getElementById("report-main");
-  main.removeEventListener("scroll", onReportScroll);
-  main.addEventListener("scroll", onReportScroll);
+  window.removeEventListener("scroll", onReportScroll);
+  window.addEventListener("scroll", onReportScroll);
 }
 
 function onReportScroll() {
   const sections = document.querySelectorAll(".report-section");
   let activeId = sections[0] && sections[0].id;
   sections.forEach((sec) => {
-    if (sec.getBoundingClientRect().top < 160) activeId = sec.id;
+    if (sec.getBoundingClientRect().top < 180) activeId = sec.id;
   });
   document.querySelectorAll(".nav-link").forEach((l) => {
     l.classList.toggle("active", l.dataset.target === activeId);

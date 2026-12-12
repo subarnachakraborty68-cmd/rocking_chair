@@ -61,6 +61,11 @@ def start_research(req: ResearchRequest):
     return {"job_id": job_id}
 
 
+@app.get("/api/research")
+def list_research():
+    return pipeline.list_jobs()
+
+
 @app.get("/api/research/{job_id}")
 def get_research(job_id: str):
     job = pipeline.get_job(job_id)

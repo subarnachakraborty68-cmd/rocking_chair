@@ -78,6 +78,39 @@ def _save_snapshot(job_id: str):
     out.write_text(json.dumps(job, indent=2))
 
 
+def list_jobs() -> list[dict]:
+    """Lightweight summaries of every known job (in-memory + on-disk), newest first."""
+    seen: dict[str, dict] = {}
+
+    for snapshot in REPORTS_DIR.glob("*.json"):
+        try:
+            seen[snapshot.stem] = json.loads(snapshot.read_text())
+        except (json.JSONDecodeError, OSError):
+            continue
+
+    with _lock:
+        for job_id, job in _jobs.items():
+            seen[job_id] = job  # in-memory state wins (more current than a stale snapshot)
+
+    summaries = []
+    for job_id, job in seen.items():
+        stages = job.get("stages", {})
+        business = stages.get("business_inputs") or {}
+        decision = stages.get("strategic_decision") or {}
+        decisions = decision.get("decisions") or []
+        summaries.append({
+            "job_id": job_id,
+            "website": job.get("website"),
+            "company_name": business.get("company_name") or job.get("website"),
+            "status": job.get("status"),
+            "current_stage": job.get("current_stage"),
+            "top_decision": decisions[0]["decision"] if decisions else None,
+            "created_at": job.get("created_at", 0),
+        })
+    summaries.sort(key=lambda j: j["created_at"], reverse=True)
+    return summaries
+
+
 def _run_pipeline(job_id: str, business_context: str, objectives: str, geography: str):
     try:
         job = get_job(job_id)
