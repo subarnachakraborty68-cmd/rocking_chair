@@ -46,7 +46,17 @@ def _new_job(website: str) -> str:
 def get_job(job_id: str) -> dict | None:
     with _lock:
         job = _jobs.get(job_id)
-        return json.loads(json.dumps(job)) if job else None  # deep copy for safe reads
+        if job:
+            return json.loads(json.dumps(job))  # deep copy for safe reads
+
+    # fall back to the on-disk snapshot (e.g. after a dev-server reload wiped memory)
+    snapshot = REPORTS_DIR / f"{job_id}.json"
+    if snapshot.exists():
+        job = json.loads(snapshot.read_text())
+        with _lock:
+            _jobs[job_id] = job
+        return job
+    return None
 
 
 def _set_stage(job_id: str, stage: str, result: dict):

@@ -6,46 +6,82 @@
 <link rel="stylesheet" href="/static/style.css" />
 </head>
 <body>
-  <header>
-    <h1>Market Opportunity Intelligence</h1>
-    <p class="subtitle">Website in. Evidence-backed strategic decision out.</p>
-  </header>
 
-  <main>
-    <section id="input-panel" class="card">
-      <h2>01 &middot; Business &amp; Research Inputs</h2>
-      <form id="research-form">
-        <label>Website <span class="req">*</span>
-          <input id="website" type="text" placeholder="https://example.com" required />
-        </label>
-        <label>Business context <span class="opt">(optional &mdash; inferred if blank)</span>
-          <textarea id="business_context" rows="2" placeholder="What does the business do, what stage is it at?"></textarea>
-        </label>
-        <label>Objectives <span class="opt">(optional)</span>
-          <textarea id="objectives" rows="2" placeholder="What strategic question should this research answer?"></textarea>
-        </label>
-        <label>Geography <span class="opt">(optional)</span>
-          <input id="geography" type="text" placeholder="e.g. US, EU, Southeast Asia" />
-        </label>
-        <button type="submit" id="submit-btn">Run Research</button>
-      </form>
-    </section>
+  <!-- INTAKE VIEW: shown before / while a report is running -->
+  <div id="intake-view">
+    <header class="intake-header">
+      <h1>Market Opportunity Intelligence</h1>
+      <p class="subtitle">Website in. Evidence-backed strategic decision out.</p>
+    </header>
 
-    <section id="progress-panel" class="card hidden">
-      <h2>Pipeline Progress</h2>
-      <ol id="progress-list"></ol>
-    </section>
+    <main class="intake-main">
+      <section id="input-panel" class="card">
+        <h2>Start a new assessment</h2>
+        <form id="research-form">
+          <label>Website <span class="req">*</span>
+            <input id="website" type="text" placeholder="https://example.com" required />
+          </label>
+          <label>Business context <span class="opt">(optional &mdash; inferred if blank)</span>
+            <textarea id="business_context" rows="2" placeholder="What does the business do, what stage is it at?"></textarea>
+          </label>
+          <label>Objectives <span class="opt">(optional)</span>
+            <textarea id="objectives" rows="2" placeholder="What strategic question should this research answer?"></textarea>
+          </label>
+          <label>Geography <span class="opt">(optional)</span>
+            <input id="geography" type="text" placeholder="e.g. US, EU, Southeast Asia" />
+          </label>
+          <button type="submit" id="submit-btn">Run Research</button>
+        </form>
+      </section>
 
-    <section id="report-panel" class="hidden"></section>
+      <section id="progress-panel" class="card hidden">
+        <h2>Running the pipeline</h2>
+        <ol id="progress-list"></ol>
+      </section>
 
-    <section id="review-panel" class="card hidden">
-      <h2>06 &middot; Human Review &amp; Validation</h2>
-      <p>Challenge a finding, correct evidence, or question a hypothesis. We'll reconcile it and rerun the affected modules (07 &middot; Continuous Improvement Loop).</p>
-      <textarea id="feedback" rows="3" placeholder="e.g. 'The competition section missed Acme Corp, a direct competitor with 30% market share in this segment.'"></textarea>
-      <button id="submit-review-btn">Submit Feedback &amp; Rerun</button>
-      <div id="review-history"></div>
-    </section>
-  </main>
+      <section id="intake-error" class="hidden"></section>
+    </main>
+  </div>
+
+  <!-- REPORT VIEW: sidebar nav + sectioned report, shown once a report exists -->
+  <div id="report-view" class="hidden">
+    <nav id="report-nav">
+      <div class="nav-brand">
+        <span class="nav-brand-title">Market Opportunity Intelligence</span>
+        <span id="nav-company" class="nav-company"></span>
+      </div>
+      <ul class="nav-links">
+        <li><a href="#sec-decision" class="nav-link active" data-target="sec-decision">Decision</a></li>
+        <li><a href="#sec-context" class="nav-link" data-target="sec-context">Business Context</a></li>
+        <li><a href="#sec-research" class="nav-link" data-target="sec-research">Market Research</a></li>
+        <li><a href="#sec-opportunities" class="nav-link" data-target="sec-opportunities">Opportunities</a></li>
+        <li><a href="#sec-gates" class="nav-link" data-target="sec-gates">Decision Gates</a></li>
+        <li><a href="#sec-review" class="nav-link" data-target="sec-review">Human Review</a></li>
+      </ul>
+      <div class="nav-actions">
+        <button id="export-docx-btn" class="ghost">Export to Word</button>
+        <button id="new-research-btn" class="ghost">New assessment</button>
+      </div>
+    </nav>
+
+    <main id="report-main">
+      <section id="sec-decision" class="report-section"></section>
+      <section id="sec-context" class="report-section"></section>
+      <section id="sec-research" class="report-section"></section>
+      <section id="sec-opportunities" class="report-section"></section>
+      <section id="sec-gates" class="report-section"></section>
+
+      <section id="sec-review" class="report-section">
+        <h2 class="section-title">Human Review &amp; Validation</h2>
+        <p class="section-lede">Challenge a finding, correct evidence, or question a hypothesis. Feedback is reconciled and the affected modules are automatically rerun (Continuous Improvement Loop), producing a revised decision.</p>
+        <div class="card">
+          <textarea id="feedback" rows="3" placeholder="e.g. 'The competition section missed Acme Corp, a direct competitor with 30% market share in this segment.'"></textarea>
+          <button id="submit-review-btn">Submit Feedback &amp; Rerun</button>
+        </div>
+        <div id="review-history"></div>
+      </section>
+    </main>
+  </div>
 
   <script src="/static/app.js"></script>
 </body>

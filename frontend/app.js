@@ -1,27 +1,29 @@
 const STAGE_LABELS = {
-  business_inputs: "01 · Business & Research Inputs",
-  research: "02 · Research Planning & Evidence Collection",
-  opportunity_synthesis: "03 · Opportunity Synthesis Engine",
-  decision_gates: "04 · Critical Decision Gates",
-  strategic_decision: "05 · Strategic Decision",
+  business_inputs: "Business & Research Inputs",
+  research: "Market Research",
+  opportunity_synthesis: "Opportunity Synthesis",
+  decision_gates: "Critical Decision Gates",
+  strategic_decision: "Strategic Decision",
 };
 const STAGE_ORDER = Object.keys(STAGE_LABELS);
+const RESEARCH_AREAS = ["industry", "market_sizing", "demand", "customer", "competition", "trends", "market_gaps", "commercial", "risk"];
 
 let currentJobId = null;
 let pollTimer = null;
 
+const intakeView = document.getElementById("intake-view");
+const reportView = document.getElementById("report-view");
 const form = document.getElementById("research-form");
 const submitBtn = document.getElementById("submit-btn");
 const progressPanel = document.getElementById("progress-panel");
 const progressList = document.getElementById("progress-list");
-const reportPanel = document.getElementById("report-panel");
-const reviewPanel = document.getElementById("review-panel");
-const reviewHistory = document.getElementById("review-history");
+const intakeError = document.getElementById("intake-error");
 
 form.addEventListener("submit", async (e) => {
   e.preventDefault();
   submitBtn.disabled = true;
   submitBtn.textContent = "Starting...";
+  intakeError.classList.add("hidden");
 
   const payload = {
     website: document.getElementById("website").value.trim(),
@@ -40,12 +42,11 @@ form.addEventListener("submit", async (e) => {
     const data = await res.json();
     currentJobId = data.job_id;
     progressPanel.classList.remove("hidden");
-    reportPanel.classList.add("hidden");
-    reviewPanel.classList.add("hidden");
     renderProgress({ status: "running", stages: {} });
     startPolling();
   } catch (err) {
-    alert("Failed to start research: " + err.message);
+    intakeError.classList.remove("hidden");
+    intakeError.innerHTML = `<div class="error-box">Failed to start research: ${escapeHtml(err.message)}</div>`;
     submitBtn.disabled = false;
     submitBtn.textContent = "Run Research";
   }
@@ -68,15 +69,13 @@ async function pollJob() {
     clearInterval(pollTimer);
     submitBtn.disabled = false;
     submitBtn.textContent = "Run Research";
-    renderReport(job);
-    reviewPanel.classList.remove("hidden");
-    renderReviewHistory(job);
+    showReport(job);
   } else if (job.status === "error") {
     clearInterval(pollTimer);
     submitBtn.disabled = false;
     submitBtn.textContent = "Run Research";
-    reportPanel.classList.remove("hidden");
-    reportPanel.innerHTML = `<div class="error-box"><b>Something went wrong:</b> ${escapeHtml(job.error || "unknown error")}</div>`;
+    intakeError.classList.remove("hidden");
+    intakeError.innerHTML = `<div class="error-box"><b>Something went wrong:</b> ${escapeHtml(job.error || "unknown error")}</div>`;
   }
 }
 
@@ -98,90 +97,154 @@ function renderProgress(job) {
   });
 }
 
-function renderReport(job) {
-  reportPanel.classList.remove("hidden");
-  const s = job.stages;
-  let html = "";
+// ---------- Report view ----------
 
-  if (s.business_inputs) {
-    const b = s.business_inputs;
-    html += stageWrap("01 · Business & Research Inputs", `
-      <p><b>${escapeHtml(b.company_name || "")}</b> &mdash; ${escapeHtml(b.website || "")}</p>
+function showReport(job) {
+  intakeView.classList.add("hidden");
+  reportView.classList.remove("hidden");
+  renderReport(job);
+  setupNavScroll();
+}
+
+document.getElementById("new-research-btn").addEventListener("click", () => {
+  reportView.classList.add("hidden");
+  intakeView.classList.remove("hidden");
+  progressPanel.classList.add("hidden");
+  intakeError.classList.add("hidden");
+  form.reset();
+  currentJobId = null;
+});
+
+function renderReport(job) {
+  const s = job.stages;
+  document.getElementById("nav-company").textContent = (s.business_inputs && s.business_inputs.company_name) || job.website;
+
+  renderDecisionSection(s);
+  renderContextSection(s.business_inputs);
+  renderResearchSection(s.research);
+  renderOpportunitiesSection(s.opportunity_synthesis);
+  renderGatesSection(s.decision_gates);
+  renderReviewHistory(job);
+  bindEvidenceToggles(document);
+}
+
+function renderDecisionSection(s) {
+  const el = document.getElementById("sec-decision");
+  if (!s.strategic_decision) { el.innerHTML = ""; return; }
+  const d = s.strategic_decision;
+  let html = `<div class="decision-hero">
+    <h2>Strategic Decision</h2>
+    <p>${escapeHtml(d.overall_recommendation || "")}</p>
+  </div>
+  <div class="decision-grid">`;
+  (d.decisions || []).forEach((dec) => {
+    const badgeClass = (dec.decision || "").replace("-", "");
+    html += `<div class="opportunity-card">
+      <span class="decision-badge ${badgeClass}">${escapeHtml(dec.decision || "")}</span>
+      <h4>${escapeHtml(dec.opportunity_id || "")}</h4>
+      <p>${escapeHtml(dec.justification || "")}</p>
+      ${dec.what_would_change_this && dec.what_would_change_this !== "n/a" ? `<p><i>What would change this: ${escapeHtml(dec.what_would_change_this)}</i></p>` : ""}
+    </div>`;
+  });
+  html += `</div>`;
+  el.innerHTML = `<h2 class="section-title">Decision</h2>` + html;
+}
+
+function renderContextSection(b) {
+  const el = document.getElementById("sec-context");
+  if (!b) { el.innerHTML = ""; return; }
+  el.innerHTML = `
+    <h2 class="section-title">Business Context</h2>
+    <div class="card">
+      <p><b>${escapeHtml(b.company_name || "")}</b> &mdash; <a href="${escapeHtml(b.website || "")}" target="_blank">${escapeHtml(b.website || "")}</a></p>
       <p>${escapeHtml(b.business_context || "")}</p>
       <p><b>Product:</b> ${escapeHtml(b.product || "")}</p>
       <p><b>Geography:</b> ${escapeHtml(b.geography || "")}</p>
       <p><b>Objectives:</b> ${escapeHtml(b.objectives || "")}</p>
-      ${evidenceList(b.evidence)}
-    `);
-  }
+      ${evidenceBlock("ctx", b.evidence)}
+      ${b.assumptions_made && b.assumptions_made.length ? `<p class="integrity-note">Assumptions made: ${b.assumptions_made.map(escapeHtml).join("; ")}</p>` : ""}
+    </div>
+  `;
+}
 
-  if (s.research) {
-    const r = s.research;
-    const areas = ["industry", "market_sizing", "demand", "customer", "competition", "trends", "market_gaps", "commercial", "risk"];
-    let inner = "";
-    areas.forEach((a) => {
-      if (!r[a]) return;
-      inner += `<div style="margin-bottom:1rem"><b>${a.replace("_", " ")}</b><p>${escapeHtml(r[a].summary || "")}</p>${evidenceList(r[a].evidence)}</div>`;
+function renderResearchSection(r) {
+  const el = document.getElementById("sec-research");
+  if (!r) { el.innerHTML = ""; return; }
+
+  let tabs = "", panes = "";
+  RESEARCH_AREAS.forEach((area, i) => {
+    if (!r[area]) return;
+    const label = area.replace("_", " ");
+    tabs += `<button class="research-tab ${i === 0 ? "on" : ""}" data-pane="pane-${area}">${label}</button>`;
+    panes += `<div class="research-pane ${i === 0 ? "on" : ""}" id="pane-${area}">
+      <p>${escapeHtml(r[area].summary || "")}</p>
+      ${evidenceBlock(area, r[area].evidence)}
+    </div>`;
+  });
+
+  el.innerHTML = `
+    <h2 class="section-title">Market Research</h2>
+    <p class="section-lede">Evidence gathered via live web search, grouped by research area.</p>
+    <div class="card">
+      <div class="research-tabs">${tabs}</div>
+      ${panes}
+      ${r.research_integrity_notes ? `<p class="integrity-note">${escapeHtml(r.research_integrity_notes)}</p>` : ""}
+    </div>
+  `;
+
+  el.querySelectorAll(".research-tab").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      el.querySelectorAll(".research-tab").forEach((b) => b.classList.remove("on"));
+      el.querySelectorAll(".research-pane").forEach((p) => p.classList.remove("on"));
+      btn.classList.add("on");
+      document.getElementById(btn.dataset.pane).classList.add("on");
     });
-    if (r.research_integrity_notes) inner += `<p><i>${escapeHtml(r.research_integrity_notes)}</i></p>`;
-    html += stageWrap("02 · Research Planning & Evidence Collection", inner);
-  }
+  });
+}
 
-  if (s.opportunity_synthesis) {
-    let inner = "";
-    (s.opportunity_synthesis.opportunities || []).forEach((o) => {
-      inner += `<div class="opportunity-card">
-        <h4>${escapeHtml(o.hypothesis || o.id || "")}</h4>
-        <p>${escapeHtml(o.business_implications || "")}</p>
-        <p><b>Counter-thesis:</b> ${escapeHtml(o.counter_thesis || "")}</p>
-        <div class="score-row">
-          <span>Commercial attractiveness: <b>${o.commercial_attractiveness_score ?? "?"}/10</b></span>
-          <span>Evidence confidence: <b>${o.evidence_confidence_score ?? "?"}/10</b></span>
-        </div>
-      </div>`;
-    });
-    html += stageWrap("03 · Opportunity Synthesis Engine", inner);
-  }
+function renderOpportunitiesSection(o) {
+  const el = document.getElementById("sec-opportunities");
+  if (!o) { el.innerHTML = ""; return; }
+  let inner = "";
+  (o.opportunities || []).forEach((op) => {
+    inner += `<div class="opportunity-card">
+      <h4>${escapeHtml(op.hypothesis || op.id || "")}</h4>
+      <p>${escapeHtml(op.business_implications || "")}</p>
+      <p><b>Counter-thesis:</b> ${escapeHtml(op.counter_thesis || "")}</p>
+      <div class="score-row">
+        <span>Commercial attractiveness: <b>${op.commercial_attractiveness_score ?? "?"}/10</b></span>
+        <span>Evidence confidence: <b>${op.evidence_confidence_score ?? "?"}/10</b></span>
+      </div>
+    </div>`;
+  });
+  el.innerHTML = `<h2 class="section-title">Opportunity Synthesis</h2>${inner}`;
+}
 
-  if (s.decision_gates) {
-    let inner = "";
-    (s.decision_gates.gate_assessments || []).forEach((g) => {
-      inner += `<div class="opportunity-card">
-        <h4>${escapeHtml(g.opportunity_id || "")}</h4>
-        <div class="gate-grid">
-          ${gateCell("Feasibility", g.feasibility)}
-          ${gateCell("Demand", g.demand_validation)}
-          ${gateCell("Risk", g.risk)}
-          ${gateCell("Org fit", g.organisational_fit)}
-        </div>
-      </div>`;
-    });
-    html += stageWrap("04 · Critical Decision Gates", inner);
-  }
-
-  if (s.strategic_decision) {
-    let inner = `<p>${escapeHtml(s.strategic_decision.overall_recommendation || "")}</p>`;
-    (s.strategic_decision.decisions || []).forEach((d) => {
-      const badgeClass = (d.decision || "").replace("-", "");
-      inner += `<div class="opportunity-card">
-        <span class="decision-badge ${badgeClass}">${escapeHtml(d.decision || "")}</span>
-        <p><b>${escapeHtml(d.opportunity_id || "")}</b></p>
-        <p>${escapeHtml(d.justification || "")}</p>
-        ${d.what_would_change_this && d.what_would_change_this !== "n/a" ? `<p><i>What would change this: ${escapeHtml(d.what_would_change_this)}</i></p>` : ""}
-      </div>`;
-    });
-    html += stageWrap("05 · Strategic Decision", inner);
-  }
-
-  reportPanel.innerHTML = html;
+function renderGatesSection(g) {
+  const el = document.getElementById("sec-gates");
+  if (!g) { el.innerHTML = ""; return; }
+  let inner = "";
+  (g.gate_assessments || []).forEach((ga) => {
+    inner += `<div class="opportunity-card">
+      <h4>${escapeHtml(ga.opportunity_id || "")}</h4>
+      <div class="gate-grid">
+        ${gateCell("Feasibility", ga.feasibility)}
+        ${gateCell("Demand", ga.demand_validation)}
+        ${gateCell("Risk", ga.risk)}
+        ${gateCell("Org fit", ga.organisational_fit)}
+      </div>
+    </div>`;
+  });
+  el.innerHTML = `<h2 class="section-title">Critical Decision Gates</h2>${inner}`;
 }
 
 function renderReviewHistory(job) {
+  const histEl = document.getElementById("review-history");
   if (!job.review_history || job.review_history.length === 0) {
-    reviewHistory.innerHTML = "";
+    histEl.innerHTML = "";
     return;
   }
-  reviewHistory.innerHTML = job.review_history.map((r, i) => `
+  histEl.innerHTML = job.review_history.map((r, i) => `
     <div class="review-entry">
       <p><b>Review ${i + 1}:</b> ${escapeHtml(r.feedback)}</p>
       <p><i>Reran: ${r.rerun_stages.join(", ") || "none"}</i></p>
@@ -205,7 +268,6 @@ document.getElementById("submit-review-btn").addEventListener("click", async () 
     const job = await res.json();
     document.getElementById("feedback").value = "";
     renderReport(job);
-    renderReviewHistory(job);
   } catch (err) {
     alert("Review failed: " + err.message);
   } finally {
@@ -214,20 +276,65 @@ document.getElementById("submit-review-btn").addEventListener("click", async () 
   }
 });
 
-function stageWrap(title, inner) {
-  return `<div class="card stage-block"><h3>${title}</h3>${inner}</div>`;
+document.getElementById("export-docx-btn").addEventListener("click", () => {
+  if (!currentJobId) return;
+  window.location.href = `/api/research/${currentJobId}/export.docx`;
+});
+
+// ---------- Sidebar scroll-spy ----------
+
+function setupNavScroll() {
+  const links = document.querySelectorAll(".nav-link");
+  links.forEach((link) => {
+    link.addEventListener("click", (e) => {
+      e.preventDefault();
+      document.getElementById(link.dataset.target).scrollIntoView({ behavior: "smooth" });
+    });
+  });
+
+  const main = document.getElementById("report-main");
+  main.removeEventListener("scroll", onReportScroll);
+  main.addEventListener("scroll", onReportScroll);
 }
+
+function onReportScroll() {
+  const sections = document.querySelectorAll(".report-section");
+  let activeId = sections[0] && sections[0].id;
+  sections.forEach((sec) => {
+    if (sec.getBoundingClientRect().top < 160) activeId = sec.id;
+  });
+  document.querySelectorAll(".nav-link").forEach((l) => {
+    l.classList.toggle("active", l.dataset.target === activeId);
+  });
+}
+
+// ---------- Helpers ----------
 
 function gateCell(label, g) {
   if (!g) return "";
   return `<div class="gate-cell"><div>${label}</div><div class="num">${g.score ?? "?"}/5</div><div>${escapeHtml(g.rationale || "")}</div></div>`;
 }
 
-function evidenceList(evidence) {
+function evidenceBlock(idPrefix, evidence) {
   if (!evidence || evidence.length === 0) return "";
-  return `<ul class="evidence-list">${evidence.map((e) =>
-    `<li>${escapeHtml(e.finding || "")} ${e.source_url ? `(<a href="${escapeHtml(e.source_url)}" target="_blank">source</a>)` : ""}</li>`
-  ).join("")}</ul>`;
+  const id = `evidence-${idPrefix}`;
+  return `
+    <button class="evidence-toggle" data-target="${id}">Show ${evidence.length} evidence source${evidence.length > 1 ? "s" : ""} &darr;</button>
+    <ul class="evidence-list" id="${id}">${evidence.map((e) =>
+      `<li>${escapeHtml(e.finding || "")} ${e.source_url ? `(<a href="${escapeHtml(e.source_url)}" target="_blank">source</a>)` : ""}</li>`
+    ).join("")}</ul>
+  `;
+}
+
+function bindEvidenceToggles(scope) {
+  scope.querySelectorAll(".evidence-toggle").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const list = document.getElementById(btn.dataset.target);
+      const showing = list.classList.toggle("on");
+      const count = list.querySelectorAll("li").length;
+      btn.textContent = `${showing ? "Hide" : "Show"} ${count} evidence source${count > 1 ? "s" : ""} ${showing ? "↑" : "↓"}`;
+    });
+  });
 }
 
 function escapeHtml(str) {

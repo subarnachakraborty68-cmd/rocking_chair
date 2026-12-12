@@ -5,14 +5,17 @@ from dotenv import load_dotenv
 
 load_dotenv(Path(__file__).parent.parent / ".env")
 
+import re
+
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
 import pipeline
 from claude_client import ClaudeCLIError, check_cli_available
+from export_docx import build_report_docx
 
 app = FastAPI(title="Market Opportunity Intelligence")
 
@@ -64,6 +67,24 @@ def get_research(job_id: str):
     if job is None:
         raise HTTPException(404, "job not found")
     return job
+
+
+@app.get("/api/research/{job_id}/export.docx")
+def export_research_docx(job_id: str):
+    job = pipeline.get_job(job_id)
+    if job is None:
+        raise HTTPException(404, "job not found")
+    if not job.get("stages", {}).get("strategic_decision"):
+        raise HTTPException(409, "report is not finished yet")
+    content = build_report_docx(job)
+    company = (job["stages"].get("business_inputs") or {}).get("company_name") or job["website"]
+    safe_name = re.sub(r"[^A-Za-z0-9_-]+", "_", company).strip("_") or "report"
+    filename = f"{safe_name}_market_opportunity_report.docx"
+    return Response(
+        content=content,
+        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @app.post("/api/research/{job_id}/review")
